@@ -1,0 +1,18 @@
+# Use official Node.js image
+FROM node:20-alpine
+
+# Set working directory inside container
+WORKDIR /app
+
+# Copy package configurations and install dependencies
+COPY frontend/package*.json ./
+RUN npm install
+
+# Copy frontend source files
+COPY frontend/ .
+
+# Expose Vite dev server port
+EXPOSE 5173
+
+# Start development server (listening on host mapping)
+CMD ["npm", "run", "dev", "--", "--host"]

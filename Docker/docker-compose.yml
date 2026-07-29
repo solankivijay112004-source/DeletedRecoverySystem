@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  # Database Service (PostgreSQL)
+  db:
+    image: postgres:15-alpine
+    container_name: forensics_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: forensics_recovery
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/質data/pgdata
+
+  # Backend Service (FastAPI)
+  backend:
+    build:
+      context: ../
+      dockerfile: Docker/Dockerfile.backend
+    container_name: forensics_backend
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgrespassword@db:5432/forensics_recovery
+      - SECRET_KEY=09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../logs:/app/logs
+      - ../reports:/app/reports
+      - ../RecoveredFiles:/app/RecoveredFiles
+    depends_on:
+      - db
+
+  # Frontend Service (React + Vite)
+  frontend:
+    build:
+      context: ../
+      dockerfile: Docker/Dockerfile.frontend
+    container_name: forensics_frontend
+    restart: always
+    ports:
+      - "5173:5173"
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:

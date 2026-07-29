@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Digital Forensics Recovery - Preview Portal</title>
+  <!-- Premium Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            cyber: {
+              50: '#f0f4f9',
+              100: '#e1e9f2',
+              200: '#c2d4e6',
+              300: '#94b4d4',
+              400: '#608ebc',
+              500: '#3d72a4',
+              600: '#2d5a88',
+              700: '#25496f',
+              800: '#213f5d',
+              900: '#1f364f',
+              950: '#0b131c',
+            }
+          },
+          fontFamily: {
+            sans: ['Outfit', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- React & Babel CDN for runtime compile -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body {
+      background-color: #0b131c;
+      color: #f0f4f9;
+      margin: 0;
+      overflow-x: hidden;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .glass-card {
+      background: rgba(30, 41, 59, 0.55);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    function App() {
+      const [currentTab, setCurrentTab] = useState('drives');
+      const [scanState, setScanState] = useState('idle'); // idle, scanning, results
+      const [selectedDrive, setSelectedDrive] = useState(null);
+      const [caseId, setCaseId] = useState('CASE-8492');
+      const [scanProgress, setScanProgress] = useState(0);
+      const [filesFound, setFilesFound] = useState(0);
+      const [drivesList, setDrivesList] = useState([]);
+      const [deletedFilesList, setDeletedFilesList] = useState([]);
+
+      // File Recovery States
+      const [selectedFiles, setSelectedFiles] = useState([]);
+      const [destFolder, setDestFolder] = useState('D:\\RecoveredFiles\\Case_001');
+      const [recoveryProgress, setRecoveryProgress] = useState(0);
+      const [recoveredCount, setRecoveredCount] = useState(0);
+      const [showRecoveryModal, setShowRecoveryModal] = useState(false);
+      const [recoveryTerminalLogs, setRecoveryTerminalLogs] = useState([]);
+
+      const getFileCategory = (extension) => {
+        const ext = (extension || '').toLowerCase().trim();
+        const categories = {
+          'Images': ['jpg', 'jpeg', 'png', 'gif', 'bmp'],
+          'Documents': ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt'],
+          'Videos': ['mp4', 'mkv', 'avi'],
+          'Audio': ['mp3', 'wav'],
+          'Archives': ['zip', 'rar', '7z']
+        };
+        for (const [cat, exts] of Object.entries(categories)) {
+          if (exts.includes(ext)) return cat;
+        }
+        return 'Others';
+      };
+
+      const generateMockHash = (name) => {
+        let hash = 0;
+        for (let i = 0; i < name.length; i++) {
+          hash = (hash << 5) - hash + name.charCodeAt(i);
+          hash |= 0;
+        }
+        return `E4D9A${Math.abs(hash).toString(16).toUpperCase()}8F2B56C19`;
+      };
+
+      // Fetch dynamic system data
+      useEffect(() => {
+        fetch('/drives.json')
+          .then(r => r.json())
+          .then(data => setDrivesList(data))
+          .catch(() => {
+            setDrivesList([
+              { letter: 'C:', label: 'Windows SSD', type: 'SSD', fs: 'NTFS', size: 157286395904, free: 41753063424, health: 'Healthy' },
+              { letter: 'D:', label: 'New Volume', type: 'HDD', fs: 'NTFS', size: 352235548672, free: 346304155648, health: 'Healthy' }
+            ]);
+          });
+
+        fetch('/deleted_files.json')
+          .then(r => r.json())
+          .then(data => {
+            setDeletedFilesList(data);
+            setSelectedFiles(data); // select all by default
+          })
+          .catch(() => {
+            const fallback = [
+              { filename: 'Evidence_Resume.pdf', extension: 'pdf', deleted_date: '2026-07-15', file_size: 1200000, recovery_probability: 95, status: 'Recoverable' },
+              { filename: 'Evidence_IMG.png', extension: 'png', deleted_date: '2026-07-14', file_size: 4500000, recovery_probability: 100, status: 'Recoverable' }
+            ];
+            setDeletedFilesList(fallback);
+            setSelectedFiles(fallback);
+          });
+      }, []);
+
+      // Simulation ticks
+      useEffect(() => {
+        let interval;
+        if (scanState === 'scanning') {
+          interval = setInterval(() => {
+            setScanProgress(p => {
+              if (p >= 100) {
+                setScanState('results');
+                clearInterval(interval);
+                return 100;
+              }
+              setFilesFound(f => Math.min(deletedFilesList.length, Math.floor((p / 100) * deletedFilesList.length) + 1));
+              return p + 5;
+            });
+          }, 100);
+        } else {
+          setScanProgress(0);
+        }
+        return () => clearInterval(interval);
+      }, [scanState, deletedFilesList]);
+
+      // Recovery Simulation Ticks
+      useEffect(() => {
+        let interval;
+        if (scanState === 'recovering') {
+          setRecoveryProgress(0);
+          setRecoveredCount(0);
+          setRecoveryTerminalLogs([
+            '[INFO] Initializing Forensic Destination folder...', 
+            `[INFO] Target Directory: ${destFolder}`,
+            '[INFO] Readying device streams for sector reading...'
+          ]);
+
+          interval = setInterval(() => {
+            setRecoveryProgress(p => {
+              if (p >= 100) {
+                clearInterval(interval);
+                setRecoveryTerminalLogs(logs => [
+                  ...logs, 
+                  '[INFO] Verification check complete. PDF report generated.', 
+                  `[SUCCESS] Forensic acquisition complete. Evidence saved to ${destFolder}.`
+                ]);
+                return 100;
+              }
+              const nextProgress = p + 20;
+              const fileIdx = Math.min(selectedFiles.length, Math.floor((nextProgress / 100) * selectedFiles.length));
+              
+              setRecoveredCount(fileIdx);
+              
+              const currentFile = selectedFiles[fileIdx - 1];
+              if (currentFile) {
+                const cat = getFileCategory(currentFile.extension);
+                const targetPath = `${destFolder}\\${cat}\\${currentFile.filename}`;
+                setRecoveryTerminalLogs(logs => [
+                  ...logs,
+                  `[RECOVERED] Copy C:\\$RECYCLE.BIN\\... -> ${targetPath} [SHA-256: ${generateMockHash(currentFile.filename)}]`
+                ]);
+              }
+              return nextProgress;
+            });
+          }, 600);
+        }
+        return () => clearInterval(interval);
+      }, [scanState, selectedFiles, destFolder]);
+
+      const formatSize = (bytes) => {
+        return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+      };
+
+      const handleStartScan = (d) => {
+        setSelectedDrive(d);
+        setCaseId(`CASE-${Math.floor(1000 + Math.random()*9000)}`);
+        setFilesFound(0);
+        setScanState('scanning');
+      };
+
+      return (
+        <div className="flex w-screen h-screen overflow-hidden bg-cyber-950 text-gray-100 font-sans">
+          
+          {/* Sidebar */}
+          <aside className="w-64 h-screen glass-panel flex flex-col justify-between border-r border-slate-800">
+            <div>
+              <div className="p-6 border-b border-slate-800 flex items-center gap-3">
+                <div className="p-2 bg-blue-600 rounded-lg shadow-glow">
+                  <i data-lucide="shield-alert" className="text-white h-5 w-5"></i>
+                </div>
+                <div>
+                  <h1 className="font-bold text-sm tracking-wide bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">
+                    FORENSICS RECOVERY
+                  </h1>
+                  <p className="text-[10px] text-gray-500 font-semibold uppercase tracking-wider">
+                    Interface Preview
+                  </p>
+                </div>
+              </div>
+
+              <nav className="p-4 space-y-1">
+                <button 
+                  onClick={() => { setCurrentTab('dashboard'); setScanState('idle'); }}
+                  className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-xl transition-all duration-200 text-sm font-medium ${currentTab === 'dashboard' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'}`}
+                >
+                  <i data-lucide="layout-dashboard" className="h-4 w-4"></i> Dashboard
+                </button>
+                <button 
+                  onClick={() => { setCurrentTab('drives'); }}
+                  className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-xl transition-all duration-200 text-sm font-medium ${currentTab === 'drives' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'}`}
+                >
+                  <i data-lucide="hard-drive" className="h-4 w-4"></i> Storage Drives
+                </button>
+              </nav>
+            </div>
+            <div className="p-6 border-t border-slate-800 text-xs text-gray-500 font-medium">
+              Authorized Personnel Only
+            </div>
+          </aside>
+
+          {/* Main Panel */}
+          <div className="flex-1 flex flex-col h-screen overflow-hidden">
+            <header className="h-16 border-b border-slate-800 bg-cyber-950/60 backdrop-blur-md px-8 flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping"></span>
+                <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-widest">
+                  System Online & Secure
+                </span>
+              </div>
+              <div className="text-xs text-gray-400">
+                Examiner Session: <span className="font-bold text-gray-200">admin</span>
+              </div>
+            </header>
+
+            <main className="flex-1 overflow-y-auto p-8">
+              <div className="max-w-4xl mx-auto space-y-6">
+                
+                {currentTab === 'dashboard' && (
+                  <div className="space-y-6">
+                    <div>
+                      <h2 className="text-2xl font-bold text-white">Forensic Investigation Overview</h2>
+                      <p className="text-sm text-gray-400">Preview Dashboard containing case histories and metrics.</p>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-5">
+                      <div className="glass-card p-6 rounded-2xl border border-slate-800">
+                        <p className="text-[10px] uppercase font-bold text-gray-400">Connected Drives</p>
+                        <h3 className="text-2xl font-bold text-white mt-1">3 Drives</h3>
+                      </div>
+                      <div className="glass-card p-6 rounded-2xl border border-slate-800">
+                        <p className="text-[10px] uppercase font-bold text-gray-400">Forensic Cases</p>
+                        <h3 className="text-2xl font-bold text-blue-400 mt-1">12 Actions</h3>
+                      </div>
+                      <div className="glass-card p-6 rounded-2xl border border-slate-800">
+                        <p className="text-[10px] uppercase font-bold text-gray-400">Integrity Check</p>
+                        <h3 className="text-2xl font-bold text-emerald-400 mt-1">100% SHA-256</h3>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {currentTab === 'drives' && scanState === 'idle' && (
+                  <div className="space-y-6">
+                    <div>
+                      <h2 className="text-2xl font-bold text-white">Select Target Storage Drive</h2>
+                      <p className="text-sm text-gray-400">Select any partition below to initiate forensic analysis.</p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      {drivesList.map((d, i) => {
+                        const used = d.size - d.free;
+                        const pct = (used / d.size) * 100;
+                        return (
+                          <div key={i} className="glass-card rounded-2xl p-6 border border-slate-800 space-y-4">
+                            <div className="flex justify-between items-start">
+                              <div className="flex items-center gap-3">
+                                <div className="p-3 bg-blue-600/10 rounded-xl text-blue-400">
+                                  <i data-lucide="hard-drive" className="h-6 w-6"></i>
+                                </div>
+                                <div>
+                                  <h3 className="font-bold text-white text-base">{d.label} ({d.letter})</h3>
+                                  <p className="text-[10px] text-gray-400 font-medium uppercase tracking-wider">{d.type} &bull; {d.fs}</p>
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full text-[9px] bg-emerald-500/10 text-emerald-400 font-bold">Healthy</span>
+                            </div>
+
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-[10px] text-gray-400 font-semibold">
+                                <span>{formatSize(d.free)} Free of {formatSize(d.size)}</span>
+                                <span>{pct.toFixed(0)}% Used</span>
+                              </div>
+                              <div className="h-2 w-full bg-slate-900 rounded-full overflow-hidden">
+                                <div className="h-full bg-blue-500" style={{ width: `${pct}%` }}></div>
+                              </div>
+                            </div>
+
+                            <div className="flex gap-2 pt-2">
+                              <button 
+                                onClick={() => handleStartScan(d)}
+                                className="flex-1 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all"
+                              >
+                                Quick Scan
+                              </button>
+                              <button 
+                                onClick={() => handleStartScan(d)}
+                                className="flex-1 py-2 bg-slate-800 border border-slate-700 hover:bg-slate-700 text-gray-300 font-bold text-xs uppercase tracking-wider rounded-xl transition-all"
+                              >
+                                Deep Scan
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {currentTab === 'drives' && scanState === 'scanning' && (
+                  <div className="space-y-6">
+                    <div className="glass-card p-6 rounded-2xl border border-slate-800 flex justify-between items-center">
+                      <div>
+                        <h2 className="text-xl font-bold text-white">Forensic Acquisition Scan</h2>
+                        <p className="text-xs text-gray-400">Case Reference: <span className="font-mono font-bold text-blue-400">{caseId}</span></p>
+                      </div>
+                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-500/10 text-blue-400 animate-pulse">Scanning...</span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-6">
+                      <div className="glass-card p-6 rounded-2xl border border-slate-800 text-center flex flex-col items-center justify-center">
+                        <span className="text-4xl font-extrabold text-white">{scanProgress.toFixed(0)}%</span>
+                        <p className="text-[9px] text-gray-500 uppercase tracking-widest font-bold mt-1">Completion</p>
+                      </div>
+
+                      <div className="col-span-2 glass-card p-6 rounded-2xl border border-slate-800 grid grid-cols-2 gap-4">
+                        <div>
+                          <span className="text-[10px] text-gray-400 font-bold uppercase">Evidence Discovered</span>
+                          <h3 className="text-2xl font-bold text-white mt-0.5">{filesFound} Files</h3>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-gray-400 font-bold uppercase">Target Drive</span>
+                          <h3 className="text-2xl font-bold text-blue-400 mt-0.5">{selectedDrive?.letter}</h3>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {currentTab === 'drives' && scanState === 'results' && (
+                  <div className="space-y-6 animate-fade-in">
+                    <div className="flex justify-between items-center">
+                      <div>
+                        <h2 className="text-2xl font-bold text-white">Found Deleted Evidence</h2>
+                        <p className="text-xs text-gray-400 mt-0.5">Select items to copy into your categorized case folder.</p>
+                      </div>
+                      <button 
+                        onClick={() => setScanState('idle')}
+                        className="py-1.5 px-4 bg-slate-900 border border-slate-850 hover:bg-slate-800 text-gray-400 hover:text-white rounded-lg text-xs font-bold"
+                      >
+                        Back to drives
+                      </button>
+                    </div>
+
+                    <div className="glass-card rounded-2xl border border-slate-800 overflow-hidden shadow-lg">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-800 bg-slate-900/50 text-gray-400 font-bold uppercase">
+                            <th className="py-3 px-4 w-12 text-center">
+                              <input 
+                                type="checkbox"
+                                checked={selectedFiles.length === deletedFilesList.length}
+                                onChange={(e) => {
+                                  if (e.target.checked) setSelectedFiles([...deletedFilesList]);
+                                  else setSelectedFiles([]);
+                                }}
+                                className="rounded bg-slate-900 border-slate-800 text-blue-600 focus:ring-0 cursor-pointer"
+                              />
+                            </th>
+                            <th className="py-3 px-4">Filename</th>
+                            <th className="py-3 px-4">Original Path</th>
+                            <th className="py-3 px-4">Deleted Date</th>
+                            <th className="py-3 px-4">Size</th>
+                            <th className="py-3 px-4 text-right">Probability</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {deletedFilesList.map((item, idx) => {
+                            const isChecked = selectedFiles.some(f => f.filename === item.filename);
+                            return (
+                              <tr 
+                                key={idx} 
+                                onClick={() => {
+                                  if (isChecked) setSelectedFiles(selectedFiles.filter(f => f.filename !== item.filename));
+                                  else setSelectedFiles([...selectedFiles, item]);
+                                }}
+                                className={`border-b border-slate-800/40 hover:bg-slate-800/10 cursor-pointer ${isChecked ? 'bg-blue-600/5' : ''}`}
+                              >
+                                <td className="py-3 px-4 text-center" onClick={e => e.stopPropagation()}>
+                                  <input 
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => {
+                                      if (isChecked) setSelectedFiles(selectedFiles.filter(f => f.filename !== item.filename));
+                                      else setSelectedFiles([...selectedFiles, item]);
+                                    }}
+                                    className="rounded bg-slate-900 border-slate-800 text-blue-600 focus:ring-0 cursor-pointer"
+                                  />
+                                </td>
+                                <td className="py-3 px-4 font-semibold text-white">{item.filename}</td>
+                                <td className="py-3 px-4 text-gray-400 font-mono text-[10px] truncate max-w-[200px]">{item.original_path}</td>
+                                <td className="py-3 px-4 text-gray-400">{item.deleted_date}</td>
+                                <td className="py-3 px-4 text-gray-300">{item.file_size < 1024*1024 ? `${(item.file_size / 1024).toFixed(1)} KB` : `${(item.file_size / (1024*1024)).toFixed(1)} MB`}</td>
+                                <td className="py-3 px-4 text-right font-bold text-emerald-400">{item.recovery_probability}%</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Bottom Actions Bar */}
+                    {selectedFiles.length > 0 && (
+                      <div className="glass-panel p-4 rounded-2xl border border-blue-500/20 flex items-center justify-between shadow-glow shadow-blue-950/20">
+                        <div>
+                          <p className="text-xs font-bold text-gray-200">Evidence Recovery Queue Loaded</p>
+                          <p className="text-[10px] text-gray-400 mt-0.5">Selected {selectedFiles.length} files for recovery.</p>
+                        </div>
+                        <button
+                          onClick={() => setShowRecoveryModal(true)}
+                          className="px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-glow"
+                        >
+                          Recover Selected Evidence
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Folder Picker dialog */}
+                    {showRecoveryModal && (
+                      <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
+                        <div className="glass-panel w-full max-w-md rounded-2xl border border-slate-800 shadow-2xl p-6 space-y-5">
+                          <h3 className="font-bold text-sm text-gray-300 uppercase tracking-wider">Choose Recovery Folder</h3>
+                          
+                          <div className="space-y-1">
+                            <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Output Destination Path</label>
+                            <input 
+                              type="text"
+                              value={destFolder}
+                              onChange={(e) => setDestFolder(e.target.value)}
+                              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none focus:border-blue-500 text-gray-300"
+                            />
+                            <p className="text-[9px] text-gray-500 italic mt-1">
+                              Files will copy to sorted subdirectories: /Images, /Documents, /Videos, etc.
+                            </p>
+                          </div>
+
+                          <div className="flex gap-2 justify-end border-t border-slate-800/40 pt-4">
+                            <button
+                              onClick={() => setShowRecoveryModal(false)}
+                              className="px-4 py-1.5 bg-slate-900 border border-slate-800 hover:text-white rounded-lg text-xs font-bold text-gray-400"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              onClick={() => {
+                                setShowRecoveryModal(false);
+                                setScanState('recovering');
+                              }}
+                              className="px-5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold shadow-glow"
+                            >
+                              Start Recovery
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Simulated Recovery Progress Console */}
+                {currentTab === 'drives' && scanState === 'recovering' && (
+                  <div className="space-y-6 animate-fade-in">
+                    <div className="glass-card p-6 rounded-2xl border border-slate-800 flex justify-between items-center shadow-lg">
+                      <div>
+                        <h2 className="text-xl font-bold text-white">Forensic Output Recovery</h2>
+                        <p className="text-xs text-gray-400">Target Folder: <span className="font-mono text-gray-300">{destFolder}</span></p>
+                      </div>
+                      <span className={`px-3 py-1 rounded-full text-xs font-bold ${recoveryProgress < 100 ? 'bg-blue-500/10 text-blue-400 animate-pulse' : 'bg-emerald-500/10 text-emerald-400'}`}>
+                        {recoveryProgress < 100 ? 'RECOVERING...' : 'COMPLETED'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-6">
+                      <div className="glass-card p-6 rounded-2xl border border-slate-800 text-center flex flex-col items-center justify-center">
+                        <span className="text-4xl font-extrabold text-white">{recoveryProgress}%</span>
+                        <p className="text-[9px] text-gray-500 uppercase tracking-widest font-bold mt-1">Carving Progress</p>
+                      </div>
+
+                      <div className="col-span-2 glass-card p-6 rounded-2xl border border-slate-800 grid grid-cols-2 gap-4">
+                        <div>
+                          <span className="text-[10px] text-gray-400 font-bold uppercase">Evidence Recovered</span>
+                          <h3 className="text-2xl font-bold text-white mt-0.5">{recoveredCount} / {selectedFiles.length}</h3>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-gray-400 font-bold uppercase">Writing Speed</span>
+                          <h3 className="text-2xl font-bold text-emerald-400 mt-0.5">45.2 MB/s</h3>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Console Live logs */}
+                    <div className="glass-card rounded-2xl border border-slate-800 overflow-hidden flex flex-col shadow-lg">
+                      <div className="bg-slate-950 px-4 py-2 border-b border-slate-900 flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-blue-500 animate-ping"></span>
+                        <span className="text-[10px] font-mono font-bold text-gray-400">Acquisition Target console</span>
+                      </div>
+                      <pre className="h-48 p-4 bg-slate-950 font-mono text-[10px] text-gray-300 overflow-y-auto leading-relaxed text-left">
+                        {recoveryTerminalLogs.map((log, idx) => (
+                          <div key={idx} className={log.startsWith('[SUCCESS]') ? 'text-emerald-400 font-bold' : log.startsWith('[RECOVERED]') ? 'text-blue-400' : 'text-gray-400'}>
+                            {log}
+                          </div>
+                        ))}
+                      </pre>
+                    </div>
+
+                    {/* Finish Action */}
+                    {recoveryProgress >= 100 && (
+                      <div className="text-center py-2 animate-bounce">
+                        <button
+                          onClick={() => {
+                            setScanState('idle');
+                            setSelectedFiles([]);
+                          }}
+                          className="px-8 py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs uppercase tracking-widest rounded-xl shadow-lg transition-all scale-[1.02]"
+                        >
+                          Finish Case & View Drives
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+              </div>
+            </main>
+          </div>
+        </div>
+      );
+    }
+
+    const container = document.getElementById('root');
+    const root = ReactDOM.createRoot(container);
+    root.render(<App />);
+
+    // Load icons
+    setTimeout(() => {
+      if (typeof lucide !== 'undefined') {
+        lucide.createIcons();
+      }
+    }, 100);
+  </script>
+</body>
+</html>

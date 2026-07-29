@@ -1,0 +1,35 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Databases
+database/forensics.db
+
+# Logs
+logs/
+*.log
+
+# Recovered files & scanning cache files
+RecoveredFiles/
+deleted_files.json
+drives.json
+
+# Node modules & production builds
+frontend/node_modules/
+frontend/dist/
+
+# IDE files
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
